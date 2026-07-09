@@ -1,0 +1,23 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "academia-core"
+version = "0.1.0"
+description = "Shared plumbing for academic-literature agents: source clients, full-text ingest, reference resolution, grounded judging, thin LLM backend."
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.10"
+authors = [{ name = "Agents4Academia" }]
+dependencies = [
+    "requests>=2.28",
+]
+
+[project.optional-dependencies]
+anthropic = ["anthropic>=0.40"]
+pdf = ["pypdf>=4.0"]
+dev = ["pytest>=8.0"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/academia_core"]
