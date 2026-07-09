@@ -29,6 +29,11 @@ v = supports(claim="RAG reduces hallucination", evidence=abstract)   # -> verdic
 
 from academia_core.sources import openalex
 hits = openalex.search("retrieval augmented generation", per_page=50)   # backoff handled
+
+from academia_core.retrieve import Index
+idx = Index.build(folder="notes/", glob="**/*.md")   # pure-python BM25+, no new deps
+hits = idx.search("reward model", k=5)               # -> [{path, score, title, snippet}]
+idx.save(".index/bm25.pkl"); idx = Index.load(".index/bm25.pkl")
 ```
 
 ## Modules
@@ -48,6 +53,12 @@ hits = openalex.search("retrieval augmented generation", per_page=50)   # backof
 - **`judge/`** — `supports(claim, evidence)` →
   `{verdict: supported|partial|unsupported|inconclusive, justification,
   confidence}`; one grounded-judging prompt + schema.
+- **`retrieve/`** — `Index.build(paths | folder, glob="**/*.md")` →
+  BM25+ index over local text/markdown; `index.search(query, k=10)` →
+  `[{path, score, title, snippet}]`; `save()`/`Index.load()` persistence.
+  Pure Python (scoring matches `rank_bm25.BM25Plus`; carved from UReKA's
+  `retrieve_cli.py`). `register_embedder(fn)` is the seam for embedding /
+  hybrid scoring — no embedding model is shipped.
 - **`llm/`** — `complete(prompt, system=None, model=None, backend=None)` with
   two backends: `"claude-code"` (default — subprocess `claude -p`, runs on
   your Claude subscription, never a metered API by default) and `"anthropic"`
