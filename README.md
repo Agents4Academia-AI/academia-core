@@ -54,6 +54,26 @@ hits = openalex.search("retrieval augmented generation", per_page=50)   # backof
   (SDK, only if `ANTHROPIC_API_KEY` is set). `register_backend()` is the seam
   for openai / gemini / ollama later.
 
+## Skills
+
+`skills/` contains drop-in [Claude Code skills](https://code.claude.com/docs/en/skills)
+that wrap the library (they call it, never reimplement it):
+
+- **`fetch-fulltext`** — arXiv id / DOI / URL / local PDF → clean text via
+  `ingest.fetch_fulltext`.
+- **`verify-citation`** — citation string or id → exists? / canonical ids /
+  metadata issues via `resolve.resolve_ref`.
+- **`extract-claims`** — paper → structured JSON of its main claims
+  (claim, section, verbatim quote), grounded in the fetched full text.
+
+Install by copying (or symlinking) into a project's `.claude/skills/`, with
+`academia-core` installed in that project's Python environment:
+
+```bash
+cp -r skills/fetch-fulltext skills/verify-citation skills/extract-claims \
+      /path/to/your-project/.claude/skills/
+```
+
 ## Configuration
 
 Everything is env-var driven (see `academia_core/config.py`):
