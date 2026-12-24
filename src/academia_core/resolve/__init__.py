@@ -128,26 +128,52 @@ def resolve_ref(*, title: Optional[str] = None, authors=None,
     if not result["exists"] and title:
         query = " ".join(str(x) for x in
                          (title, *(_author_list(authors)), year) if x)
-        for item in crossref.search_bibliographic(query, rows=5):
-            if title_similarity(title, _crossref_title(item)) >= min_title_similarity:
-                result["exists"] = True
-                result["doi"] = result["doi"] or crossref.normalize_doi(
-                    item.get("DOI", ""))
-                found_title = _crossref_title(item)
-                found_year = _crossref_year(item)
-                found_authors = _crossref_authors(item)
-                break
+        matches = [(item, _crossref_year(item))
+                   for item in crossref.search_bibliographic(query, rows=5)
+                   if title_similarity(title, _crossref_title(item)) >= min_title_similarity]
+        candidate_years = {item_year for _, item_year in matches if item_year is not None}
+        ambiguous = False
+        if year and candidate_years:
+            compatible = [(item, abs(int(year) - item_year))
+                          for item, item_year in matches
+                          if item_year is not None and abs(int(year) - item_year) <= 1]
+            if compatible:
+                # Prefer the exact cited year, retaining search order for ties.
+                item, _ = min(compatible, key=lambda candidate: candidate[1])
+                matches = [(item, _crossref_year(item))]
+            elif result["arxiv_id"] or len(candidate_years) > 1:
+                # A conflicting title match cannot establish the identity of a
+                # missing arXiv record or distinguish competing editions.
+                # Give the arXiv twin path a chance instead.
+                ambiguous = True
+                matches = []
+        if matches:
+            item, found_year = matches[0]
+            result["exists"] = True
+            result["doi"] = result["doi"] or crossref.normalize_doi(item.get("DOI", ""))
+            found_title = _crossref_title(item)
+            found_authors = _crossref_authors(item)
         if not result["exists"]:                    # arXiv twin (preprints)
             aid = arxiv.find_id_by_title(title)
             if aid:
                 result["exists"] = True
+                requested_id = result["arxiv_id"]
                 result["arxiv_id"] = aid
                 p = arxiv.fetch_ids([aid]).get(f"arxiv:{aid}")
                 if p:
                     found_title, found_year = p.title, p.year
                     found_authors = p.authors
+                    # A subsequent successful fetch confirms the original id.
+                    missing_id = f"arXiv id not found: {aid}"
+                    if aid == requested_id and missing_id in issues:
+                        issues.remove(missing_id)
         if not result["exists"]:
-            issues.append("no record found matching the title")
+            if ambiguous:
+                issues.append("ambiguous title match: cited year "
+                              f"{year}, Crossref candidate years "
+                              + ", ".join(str(y) for y in sorted(candidate_years)))
+            else:
+                issues.append("no record found matching the title")
 
     # ── metadata validation against the resolved record ──
     if result["exists"]:
