@@ -131,3 +131,68 @@ def test_malformed_ids_reported():
     assert r["exists"] is False
     assert any("malformed DOI" in i for i in r["metadata_issues"])
     assert any("malformed arXiv id" in i for i in r["metadata_issues"])
+
+
+def test_title_resolution_prefers_compatible_year_over_repost(monkeypatch):
+    mirror = {**CROSSREF_ITEM, "DOI": "10.1000/mirror",
+              "published": {"date-parts": [[2032]]}}
+    adjacent = {**CROSSREF_ITEM, "DOI": "10.1000/adjacent",
+                "published": {"date-parts": [[2025]]}}
+    monkeypatch.setattr(crossref, "search_bibliographic",
+                        lambda q, rows=5: [mirror, adjacent, CROSSREF_ITEM])
+    result = resolve_ref(title="A Great Paper on Retrieval", year=2024)
+    assert result["doi"] == "10.1000/demo"
+    assert result["resolved_year"] == 2024
+    assert result["metadata_issues"] == []
+
+
+def test_missing_arxiv_does_not_accept_incompatible_repost(monkeypatch):
+    mirror = {**CROSSREF_ITEM, "DOI": "10.1000/mirror",
+              "published": {"date-parts": [[2032]]}}
+    monkeypatch.setattr(arxiv, "fetch_ids", lambda ids: {})
+    monkeypatch.setattr(arxiv, "find_id_by_title", lambda t: None)
+    monkeypatch.setattr(crossref, "search_bibliographic", lambda q, rows=5: [mirror])
+    result = resolve_ref(title="A Great Paper on Retrieval", year=2024,
+                         arxiv_id="2308.08155")
+    assert result["exists"] is False
+    assert result["doi"] is None
+    assert any("ambiguous title match" in issue for issue in result["metadata_issues"])
+    assert not any("year mismatch" in issue for issue in result["metadata_issues"])
+
+
+def test_different_candidate_years_are_reported_as_ambiguous(monkeypatch):
+    later = {**CROSSREF_ITEM, "DOI": "10.1000/later",
+             "published": {"date-parts": [[2032]]}}
+    monkeypatch.setattr(crossref, "search_bibliographic",
+                        lambda q, rows=5: [later, CROSSREF_ITEM])
+    monkeypatch.setattr(arxiv, "find_id_by_title", lambda t: None)
+    result = resolve_ref(title="A Great Paper on Retrieval", year=2015)
+    assert result["exists"] is False
+    assert result["doi"] is None
+    assert any("ambiguous title match" in issue and "2024, 2032" in issue
+               for issue in result["metadata_issues"])
+    assert not any("year mismatch" in issue for issue in result["metadata_issues"])
+
+def test_missing_arxiv_can_recover_through_title_search(monkeypatch):
+    p = _paper(id="arxiv:2308.08155", source="arxiv", doi=None)
+    responses = iter([{}, {"arxiv:2308.08155": p}])
+    monkeypatch.setattr(arxiv, "fetch_ids", lambda ids: next(responses))
+    monkeypatch.setattr(arxiv, "find_id_by_title", lambda t: "2308.08155")
+    mirror = {**CROSSREF_ITEM, "DOI": "10.1000/mirror",
+              "published": {"date-parts": [[2032]]}}
+    monkeypatch.setattr(crossref, "search_bibliographic", lambda q, rows=5: [mirror])
+    result = resolve_ref(title=p.title, year=2024, arxiv_id="2308.08155")
+    assert result["exists"] is True
+    assert result["arxiv_id"] == "2308.08155"
+    assert result["doi"] is None
+    assert result["resolved_year"] == 2024
+    assert result["metadata_issues"] == []
+
+
+def test_unambiguous_title_wrong_year_retains_mismatch(monkeypatch):
+    monkeypatch.setattr(crossref, "search_bibliographic",
+                        lambda q, rows=5: [CROSSREF_ITEM])
+    result = resolve_ref(title="A Great Paper on Retrieval", year=2020)
+    assert result["exists"] is True
+    assert result["doi"] == "10.1000/demo"
+    assert "year mismatch: cited 2020, record has 2024" in result["metadata_issues"]
